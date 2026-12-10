@@ -8,6 +8,7 @@ from .diagnose import compare
 from .evidence import report, verify_correction, verify_repair
 from .ledger import replay, sample_trace
 from .provenance import reconcile, sample_published, sample_records
+from .quantile import quantile_report, validate_quantile
 from .snapshots import Snapshot, samples
 
 
@@ -16,10 +17,25 @@ def snapshot_from_json(data):
                     data["latency_total_ms"], tuple(data["cumulative"]))
 
 
+def quantile_arg(text):
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("quantile must be a number in [0, 1]")
+    try:
+        validate_quantile(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc))
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--node")
     parser.add_argument("--window")
+    parser.add_argument("--quantile", type=quantile_arg, default=None,
+                        help="quantile probability in [0,1]; report the histogram-supported "
+                             "integer-ms interval instead of a bucket midpoint")
     parser.add_argument("--evidence", action="store_true")
     parser.add_argument("--stream", action="store_true",
                         help="replay versioned node-window arrivals before aggregation")
@@ -62,6 +78,8 @@ def main():
         replacements = tuple(snapshot_from_json(row) for row in candidate["replacements"])
         result = {"evidence": candidate["evidence"], "reason": candidate["reason"],
                   "verification": verify_correction(rows, replacements)}
+    elif args.quantile is not None:
+        result = quantile_report(rows, args.quantile, args.node, args.window)
     elif args.evidence:
         result = report(rows, args.node, args.window)
         if args.record_trace:
